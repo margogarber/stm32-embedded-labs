@@ -1,0 +1,12 @@
+# артефакти збірки
+build/
+Debug/
+Release/
+*.o
+*.d
+*.map
+# службові файли IDE і ОС
+.settings/
+.metadata/
+*.launch
+.DS_Store
