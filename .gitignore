@@ -10,3 +10,4 @@ Release/
 .metadata/
 *.launch
 .DS_Store
+build_*/
