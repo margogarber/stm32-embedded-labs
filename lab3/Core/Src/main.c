@@ -95,7 +95,15 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM4_Init();
   /* USER CODE BEGIN 2 */
-
+  /* Запускаємо всі чотири канали. Лічильник один на всіх, тому
+     фронти вмикання збігаються, а різниться тільки момент вимкнення */
+  if (HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_1) != HAL_OK ||
+      HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_2) != HAL_OK ||
+      HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_3) != HAL_OK ||
+      HAL_TIM_PWM_Start(&htim4, TIM_CHANNEL_4) != HAL_OK)
+  {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -105,6 +113,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    /* процесор вільний: ШІМ формує таймер без участі програми */
   }
   /* USER CODE END 3 */
 }
