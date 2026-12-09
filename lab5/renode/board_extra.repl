@@ -1,0 +1,13 @@
+// Плата для Lab5: модель stm32f4_discovery плюс три світлодіоди.
+// USART3 (0x40004800, PD8/PD9) у моделі вже є.
+using "platforms/boards/stm32f4_discovery.repl"
+
+// Зелений LD4 (PD12) уже описаний у моделі плати, додаємо решту три.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0

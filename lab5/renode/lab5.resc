@@ -1,0 +1,65 @@
+:name: Lab5 - USART
+:description: STM32F4 Discovery, USART3 19200 8N1 (PD8 TX, PD9 RX), керування LED PD12-PD15 з термінала
+# Запуск з теки lab5:  renode renode/lab5.resc, далі runMacro $term і start
+#   у вікні usart3 друкуємо клавіші 1..4, q w e r, a, z, h
+#   або runMacro $putty і PuTTY: Connection type Raw, localhost, порт 3456
+# Прогін без GUI:      renode --disable-gui -e 'include @renode/lab5.resc; runMacro $run; q'
+
+using sysbus
+mach create "discovery"
+machine LoadPlatformDescription @renode/board_extra.repl
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+
+$bin?=@build/lab5.elf
+sysbus LoadELF $bin
+logLevel 3
+
+include @renode/uart_log.py
+
+# вікно термінала USART3 (тільки з GUI)
+macro term
+"""
+    showAnalyzer sysbus.usart3
+"""
+
+macro putty
+"""
+    emulation CreateServerSocketTerminal 3456 "putty" false
+    connector Connect sysbus.usart3 putty
+"""
+
+macro regs
+"""
+    echo "USART3 SR"
+    sysbus ReadDoubleWord 0x40004800
+    echo "USART3 BRR"
+    sysbus ReadDoubleWord 0x40004808
+    echo "USART3 CR1"
+    sysbus ReadDoubleWord 0x4000480C
+    echo "USART3 CR2"
+    sysbus ReadDoubleWord 0x40004810
+    echo "USART3 CR3"
+    sysbus ReadDoubleWord 0x40004814
+    echo "GPIOD MODER"
+    sysbus ReadDoubleWord 0x40020C00
+    echo "GPIOD AFRH"
+    sysbus ReadDoubleWord 0x40020C24
+    echo "GPIOD PUPDR"
+    sysbus ReadDoubleWord 0x40020C0C
+    echo "GPIOD ODR"
+    sysbus ReadDoubleWord 0x40020C14
+    echo "RCC APB1ENR"
+    sysbus ReadDoubleWord 0x40023840
+    echo "NVIC ISER1"
+    sysbus ReadDoubleWord 0xE000E104
+"""
+
+macro run
+"""
+    python "scenario()"
+    python "save_csv('traces/lab5_uart_events.csv')"
+    python "save_terminal('traces/lab5_terminal.txt')"
+    python "save_regs('traces/lab5_regs.txt')"
+"""
