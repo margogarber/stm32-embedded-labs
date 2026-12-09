@@ -22,35 +22,110 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+/* Алгоритм блимання: таблиця кадрів і тривалість одного кадру */
+typedef struct
+{
+  const uint8_t *frames;   /* маска LED: біт0 зелений, біт1 оранжевий, біт2 червоний, біт3 синій */
+  uint8_t        count;    /* кількість кадрів */
+  uint16_t       step_ms;  /* скільки тримати один кадр */
+} LedPattern;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* 1 - алгоритм змінюється сам кожні 3 с (віддалений стенд, кнопку там не натиснути).
+   0 - тільки кнопкою. Можна задати при збірці: make AUTO_SWITCH=0 */
+#ifndef AUTO_SWITCH
+#define AUTO_SWITCH     1
+#endif
+#define AUTO_SWITCH_MS  3000u
 
+/* друге спрацювання кнопки раніше ніж за 200 мс вважаємо брязкотом */
+#define DEBOUNCE_MS     200u
+
+#define LED_G  (1u << 0)
+#define LED_O  (1u << 1)
+#define LED_R  (1u << 2)
+#define LED_B  (1u << 3)
+#define LED_ALL (LED_G | LED_O | LED_R | LED_B)
+
+/* PD12..PD15 ідуть підряд, тому маска зсувається на 12 */
+#define LED_SHIFT 12u
+#define LED_PINS  (LD4_GREEN_Pin | LD3_ORANGE_Pin | LD5_RED_Pin | LD6_BLUE_Pin)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
+/* 0: вогник біжить по колу за годинниковою стрілкою */
+static const uint8_t pat_run[] = { LED_G, LED_O, LED_R, LED_B };
 
+/* 1: коло заповнюється по одному, потім гасне з того ж боку */
+static const uint8_t pat_fill[] =
+{
+  0, LED_G, LED_G | LED_O, LED_G | LED_O | LED_R, LED_ALL,
+  LED_O | LED_R | LED_B, LED_R | LED_B, LED_B
+};
+
+/* 2: двійковий лічильник 0..15, зелений - молодший розряд */
+static const uint8_t pat_count[] =
+{
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+};
+
+/* 3: пари навхрест, зелений+червоний і оранжевий+синій по черзі */
+static const uint8_t pat_cross[] = { LED_G | LED_R, LED_O | LED_B };
+
+static const LedPattern patterns[] =
+{
+  { pat_run,   COUNT_OF(pat_run),   150 },
+  { pat_fill,  COUNT_OF(pat_fill),  120 },
+  { pat_count, COUNT_OF(pat_count), 180 },
+  { pat_cross, COUNT_OF(pat_cross), 250 },
+};
+
+/* змінні спільні з перериванням, тому volatile */
+static volatile uint8_t  btn_event   = 0;  /* 1 - було натискання, головний цикл ще не обробив */
+static volatile uint32_t btn_last_ms = 0;  /* час останнього прийнятого натискання */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void Leds_Show(uint8_t mask);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+/* Стан усіх чотирьох LED одним записом у BSRR:
+   молодші 16 біт вмикають піни, старші вимикають */
+static void Leds_Show(uint8_t mask)
+{
+  uint32_t on  = ((uint32_t)(mask & LED_ALL)) << LED_SHIFT;
+  uint32_t off = LED_PINS & ~on;
+  GPIOD->BSRR = on | (off << 16);
+}
 
+/* Викликається з HAL_GPIO_EXTI_IRQHandler() у EXTI0_IRQHandler.
+   Тут тільки ставимо прапорець, решта роботи в головному циклі */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == B1_Pin)
+  {
+    uint32_t now = HAL_GetTick();
+    if (now - btn_last_ms >= DEBOUNCE_MS)
+    {
+      btn_last_ms = now;
+      btn_event = 1;
+    }
+  }
+}
 /* USER CODE END 0 */
 
 /**
@@ -83,7 +158,12 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
+  uint8_t  mode       = 0;               /* номер поточного алгоритму */
+  uint8_t  frame      = 0;               /* номер кадру в алгоритмі */
+  uint32_t frame_tick = HAL_GetTick();   /* коли показали поточний кадр */
+  uint32_t mode_tick  = frame_tick;      /* коли ввімкнули поточний алгоритм */
 
+  Leds_Show(patterns[mode].frames[0]);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -93,6 +173,37 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint32_t now = HAL_GetTick();
+    uint8_t  switch_mode = 0;
+
+    if (btn_event)
+    {
+      btn_event = 0;
+      switch_mode = 1;
+    }
+#if AUTO_SWITCH
+    if (now - mode_tick >= AUTO_SWITCH_MS)
+    {
+      switch_mode = 1;
+    }
+#endif
+
+    if (switch_mode)
+    {
+      /* наступний алгоритм, після останнього знову перший */
+      mode = (uint8_t)((mode + 1u) % COUNT_OF(patterns));
+      frame = 0;
+      mode_tick = now;
+      frame_tick = now;
+      Leds_Show(patterns[mode].frames[0]);
+    }
+    else if (now - frame_tick >= patterns[mode].step_ms)
+    {
+      /* крок рахуємо від попереднього кадру, щоб період не плив */
+      frame_tick += patterns[mode].step_ms;
+      frame = (uint8_t)((frame + 1u) % patterns[mode].count);
+      Leds_Show(patterns[mode].frames[frame]);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -151,7 +262,6 @@ static void MX_GPIO_Init(void)
 {
   GPIO_InitTypeDef GPIO_InitStruct = {0};
 /* USER CODE BEGIN MX_GPIO_Init_1 */
-
 /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
@@ -180,7 +290,6 @@ static void MX_GPIO_Init(void)
   HAL_NVIC_EnableIRQ(EXTI0_IRQn);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
-
 /* USER CODE END MX_GPIO_Init_2 */
 }
 
