@@ -1,0 +1,15 @@
+// Доповнення до моделі stm32f4_discovery.repl для Lab2.
+// Зелений LD4 (PD12) і кнопка B1 (PA0) уже описані в моделі плати.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
+
+// У Renode 1.16 лінія PA0 -> EXTI0 із stm32f4.repl не з'єднується
+// (переривання від кнопки не приходить), тому з'єднуємо явно.
+gpioPortA:
+    0 -> exti@0

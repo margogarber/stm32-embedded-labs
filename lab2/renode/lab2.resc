@@ -1,0 +1,55 @@
+:name: Lab2 - LEDs, Buttons, Interrupts
+:description: STM32F4 Discovery, 4 алгоритми гірлянди на PD12..PD15, кнопка B1 на PA0 (EXTI0)
+# Запуск з теки lab2:  renode renode/lab2.resc, далі start
+# Кнопка вручну в моніторі: sysbus.gpioPortA.UserButton PressAndRelease
+# Трейси: runMacro $auto (прошивка з AUTO_SWITCH=1) або runMacro $button (AUTO_SWITCH=0)
+
+using sysbus
+mach create "discovery"
+machine LoadPlatformDescription @platforms/boards/stm32f4_discovery.repl
+machine LoadPlatformDescription @renode/board_extra.repl
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+emulation SetGlobalQuantum "0.00001"
+
+$bin?=@build/lab2.elf
+sysbus LoadELF $bin
+logLevel 3
+
+include @renode/trace.py
+
+# автоперемикання: 14 с, усі 4 алгоритми і повернення до першого
+macro auto
+"""
+    emulation RunFor "14"
+    python "save_vcd('traces/lab2_auto.vcd')"
+"""
+
+# кнопка: натискання по 100 мс, останнє з брязкотом (два імпульси через 40 мс)
+macro press
+"""
+    gpioPortA.UserButton Press
+    emulation RunFor "0.1"
+    gpioPortA.UserButton Release
+"""
+
+macro button
+"""
+    emulation RunFor "2"
+    runMacro $press
+    emulation RunFor "1.9"
+    runMacro $press
+    emulation RunFor "2.9"
+    runMacro $press
+    emulation RunFor "3.9"
+    runMacro $press
+    emulation RunFor "1.9"
+    gpioPortA.UserButton Press
+    emulation RunFor "0.02"
+    gpioPortA.UserButton Release
+    emulation RunFor "0.02"
+    runMacro $press
+    emulation RunFor "1.9"
+    python "save_vcd('traces/lab2_button.vcd')"
+"""
