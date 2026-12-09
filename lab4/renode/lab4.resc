@@ -1,0 +1,69 @@
+:name: Lab4 - ADC
+:description: STM32F4 Discovery, ADC1 IN1..IN3 (PA1..PA3) -> яскравість LED через TIM4 PWM 1 кГц
+# Запуск з теки lab4:  renode renode/lab4.resc, далі start
+# Прогін без GUI:      renode --disable-gui -e 'include @renode/lab4.resc; runMacro $run; q'
+# Напруга на PA1 у моніторі:  python "set_pot(1, 1.65)"
+
+using sysbus
+mach create "discovery"
+machine LoadPlatformDescription @renode/board_extra.repl
+# ADC1, ADC2, ADC3 і спільні регістри: 0x40012000..0x400123FF
+machine PyDevFromFile @renode/adc_model.py 0x40012000 0x400 True "adc"
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+# крок синхронізації 10 мкс: фронти ШІМ таймер ставить точно, а прогін іде в ~4 рази швидше за 0,5 мкс
+emulation SetGlobalQuantum "0.00001"
+
+$bin?=@build/lab4.elf
+sysbus LoadELF $bin
+# VREFINT_CAL у системній пам'яті: 1,21 В / 3,3 В * 4095 = 1501
+sysbus WriteWord 0x1FFF7A2A 1501
+logLevel 3
+
+include @renode/trace.py
+include @renode/pots.py
+
+# початкове положення: PA1 1,237 В, PA2 і PA3 0 В
+python "set_all(1.237, 0.0, 0.0)"
+
+macro regs
+"""
+    echo "ADC1 CR1"
+    sysbus ReadDoubleWord 0x40012004
+    echo "ADC1 CR2"
+    sysbus ReadDoubleWord 0x40012008
+    echo "ADC1 SMPR1"
+    sysbus ReadDoubleWord 0x4001200C
+    echo "ADC1 SMPR2"
+    sysbus ReadDoubleWord 0x40012010
+    echo "ADC1 SQR3"
+    sysbus ReadDoubleWord 0x40012034
+    echo "ADC CCR"
+    sysbus ReadDoubleWord 0x40012304
+    echo "ADC1 conversions"
+    sysbus ReadDoubleWord 0x400123E0
+    echo "TIM4 PSC"
+    sysbus ReadDoubleWord 0x40000828
+    echo "TIM4 ARR"
+    sysbus ReadDoubleWord 0x4000082C
+    echo "TIM4 CCR1"
+    sysbus ReadDoubleWord 0x40000834
+    echo "TIM4 CCR2"
+    sysbus ReadDoubleWord 0x40000838
+    echo "TIM4 CCR3"
+    sysbus ReadDoubleWord 0x4000083C
+    echo "GPIOA MODER"
+    sysbus ReadDoubleWord 0x40020000
+    echo "GPIOD MODER"
+    sysbus ReadDoubleWord 0x40020C00
+"""
+
+# повний сценарій: 1 с сталої напруги, 13 положень по 0,4 с, плавний поворот 2 с
+macro run
+"""
+    python "scenario()"
+    python "save_vcd('traces/lab4_leds.vcd')"
+    python "save_csv('traces/lab4_adc_log.csv')"
+    runMacro $regs
+"""

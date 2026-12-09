@@ -1,0 +1,17 @@
+// Плата для Lab4: модель stm32f4_discovery плюс уточнення.
+// ADC1 у моделі немає, його додає lab4.resc з файлу adc_model.py.
+using "platforms/boards/stm32f4_discovery.repl"
+
+// TIM4CLK на платі 84 МГц, у моделі за замовчуванням 10 МГц (див. lab3)
+timer4:
+    frequency: 84000000
+
+// Зелений LD4 (PD12) уже описаний у моделі плати, додаємо решту три.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
