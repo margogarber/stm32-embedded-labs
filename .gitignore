@@ -11,3 +11,6 @@ Release/
 *.launch
 .DS_Store
 build_*/
+# кеш Python
+__pycache__/
+*.pyc
