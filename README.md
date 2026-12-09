@@ -7,3 +7,4 @@
 | Тека | Робота |
 |---|---|
 | [lab1](lab1) | Hello World, гірлянда на 4 світлодіодах |
+| [lab2](lab2) | LEDs, Buttons, Interrupts: 4 алгоритми, кнопка через EXTI0 |
