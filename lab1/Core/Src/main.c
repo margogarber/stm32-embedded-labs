@@ -14,40 +14,90 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdint.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+/* Один крок гірлянди: які світлодіоди горять і скільки тримати стан */
+typedef struct
+{
+  uint8_t  mask;      /* біт0 зелений, біт1 оранжевий, біт2 червоний, біт3 синій */
+  uint16_t delay_ms;
+} GarlandStep;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define LED_G  (1u << 0)
+#define LED_O  (1u << 1)
+#define LED_R  (1u << 2)
+#define LED_B  (1u << 3)
+#define LED_ALL (LED_G | LED_O | LED_R | LED_B)
 
+/* PD12..PD15 ідуть підряд, тому маска зсувається на 12 */
+#define LED_SHIFT 12u
+#define LED_PINS  (LD4_GREEN_Pin | LD3_ORANGE_Pin | LD5_RED_Pin | LD6_BLUE_Pin)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define STEPS_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+/* Алгоритм гірлянди, один повний цикл.
+   1) біжучий вогник по колу G-O-R-B, два оберти
+   2) те саме у зворотний бік
+   3) наповнення по одному і гасіння по одному
+   4) пари навхрест: G+R / O+B
+   5) усі разом блимають тричі */
+static const GarlandStep garland[] =
+{
+  /* 1. біжучий вогник за годинниковою стрілкою (на платі G-O-R-B іде по колу) */
+  {LED_G, 150}, {LED_O, 150}, {LED_R, 150}, {LED_B, 150},
+  {LED_G, 150}, {LED_O, 150}, {LED_R, 150}, {LED_B, 150},
+  /* 2. проти годинникової */
+  {LED_B, 150}, {LED_R, 150}, {LED_O, 150}, {LED_G, 150},
+  {LED_B, 150}, {LED_R, 150}, {LED_O, 150}, {LED_G, 150},
+  /* 3. наповнення і гасіння */
+  {LED_G, 200},
+  {LED_G | LED_O, 200},
+  {LED_G | LED_O | LED_R, 200},
+  {LED_ALL, 200},
+  {LED_O | LED_R | LED_B, 200},
+  {LED_R | LED_B, 200},
+  {LED_B, 200},
+  {0, 200},
+  /* 4. пари навхрест */
+  {LED_G | LED_R, 250}, {LED_O | LED_B, 250},
+  {LED_G | LED_R, 250}, {LED_O | LED_B, 250},
+  /* 5. усі разом */
+  {LED_ALL, 300}, {0, 300},
+  {LED_ALL, 300}, {0, 300},
+  {LED_ALL, 300}, {0, 500},
+};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void Garland_Show(uint8_t mask);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+/* Виставляє стан усіх чотирьох LED одним записом у BSRR:
+   молодші 16 біт вмикають піни, старші вимикають */
+static void Garland_Show(uint8_t mask)
+{
+  uint32_t on  = ((uint32_t)(mask & LED_ALL)) << LED_SHIFT;
+  uint32_t off = LED_PINS & ~on;
+  GPIOD->BSRR = on | (off << 16);
+}
 /* USER CODE END 0 */
 
 /**
@@ -80,7 +130,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   /* USER CODE BEGIN 2 */
-
+  size_t step = 0;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -90,6 +140,14 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    Garland_Show(garland[step].mask);
+    HAL_Delay(garland[step].delay_ms);
+
+    step++;
+    if (step >= STEPS_COUNT(garland))
+    {
+      step = 0;   /* цикл повторюється безкінечно */
+    }
   }
   /* USER CODE END 3 */
 }
