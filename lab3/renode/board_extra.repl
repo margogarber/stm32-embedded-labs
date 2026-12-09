@@ -1,0 +1,18 @@
+// Плата для Lab3: модель stm32f4_discovery плюс уточнення.
+using "platforms/boards/stm32f4_discovery.repl"
+
+// TIM4CLK на платі 84 МГц, у моделі за замовчуванням 10 МГц.
+// Частоту треба задати тут: команда timer4 Frequency у монітор не
+// змінює внутрішні таймери каналів порівняння, і ШІМ не вимикається.
+timer4:
+    frequency: 84000000
+
+// Зелений LD4 (PD12) уже описаний у моделі плати, додаємо решту три.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
