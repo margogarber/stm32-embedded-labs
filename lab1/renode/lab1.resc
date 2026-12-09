@@ -1,0 +1,27 @@
+:name: Lab1 - Hello World
+# Запуск з теки lab1:  renode renode/lab1.resc  ->  start  (або runMacro $trace для трейсу)
+:description: STM32F4 Discovery, гірлянда на PD12..PD15, запис трейсу LED у VCD
+
+using sysbus
+mach create "discovery"
+machine LoadPlatformDescription @platforms/boards/stm32f4_discovery.repl
+machine LoadPlatformDescription @renode/leds.repl
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+emulation SetGlobalQuantum "0.00001"
+
+$bin?=@build/lab1.elf
+$time?="15"
+
+sysbus LoadELF $bin
+logLevel 3
+
+# підписка на зміни станів LED
+include @renode/led_trace.py
+
+macro trace
+"""
+    emulation RunFor $time
+    python "save_vcd()"
+"""

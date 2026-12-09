@@ -1,0 +1,10 @@
+// Решта світлодіодів плати STM32F4 Discovery.
+// Зелений LD4 (PD12) уже описаний у stm32f4_discovery.repl як UserLED.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
