@@ -29,7 +29,7 @@ for led, (c, lab) in zip(leds, cols):
 ax[1].set_ylabel('шпаруватість LED, %'); ax[1].set_xlabel('віртуальний час, с')
 ax[1].set_ylim(-3, 103); ax[1].grid(alpha=0.3)
 ax[1].annotate('модель Renode: CCR1 = 0 записано під час\nімпульсу, вихід лишився в 1 (на платі буде 0 %)',
-               xy=(1.2, 98), xytext=(1.55, 88), fontsize=8, color='#2ca02c',
+               xy=(1.2, 98), xytext=(1.5, 58), fontsize=8, color='#2ca02c',
                arrowprops=dict(arrowstyle='->', color='#2ca02c'))
 ax[1].set_title('Шпаруватість ШІМ на PD12–PD14 за трейсом (вікно 10 мс)', fontsize=10)
 fig.text(0.01, 0.005, 'Lab4, ІА-з41 Гарбєр М.О., Renode 1.16.1 stm32f4_discovery', fontsize=8, color='gray')
