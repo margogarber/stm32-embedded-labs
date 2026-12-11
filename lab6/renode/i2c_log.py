@@ -27,15 +27,25 @@ for i, p in enumerate(leds):
 def run(seconds):
     mon.Parse('emulation RunFor "%f"' % seconds)
 
-def scenario(seconds):
-    # прошивка все робить сама, просто даємо їй відпрацювати
-    run(seconds)
+recoveries = []   # (t_ms, i2c_errors, i2c_recoveries): коли прошивка перезапускала I2C1
+
+def scenario(seconds, step=0.02):
+    # прошивка все робить сама; йдемо кроками по 20 мс і дивимось на лічильник помилок
+    t = 0.0
+    last = 0
+    while t < seconds - 1e-9:
+        run(step)
+        t += step
+        rec = bus.ReadDoubleWord(sym("i2c_recoveries"))
+        if rec != last:
+            recoveries.append((now_ms(), bus.ReadDoubleWord(sym("i2c_errors")), rec))
+            last = rec
 
 def sym(name):
     return bus.GetSymbolAddress(name)
 
 def counters():
-    names = ["i2c_writes", "i2c_errors", "notes_played", "melody_done"]
+    names = ["i2c_writes", "i2c_errors", "i2c_recoveries", "notes_played", "melody_done"]
     vals = [bus.ReadDoubleWord(sym(n)) for n in names]
     line = "  ".join("%s=%d" % (n, v) for n, v in zip(names, vals))
     line += "  chip_id=0x%02X finished=%d" % (bus.ReadByte(sym("chip_id")), bus.ReadByte(sym("finished")))
@@ -74,6 +84,8 @@ def save_all(folder):
     f.write("CS43L22:\n")
     for r in CODEC_REGS:
         f.write("  reg 0x%02X = 0x%02X\n" % (r, codec.GetRegister(r)))
+    for t, e, r in recoveries:
+        f.write("I2C1 recovery seen at %.1f ms (i2c_errors=%d, i2c_recoveries=%d)\n" % (t, e, r))
     f.write(counters() + "\n")
     f.write("virtual time %.3f s\n" % (now_ms() / 1000.0))
     f.close()

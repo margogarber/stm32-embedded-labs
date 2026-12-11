@@ -127,6 +127,7 @@ static const uint16_t led_pins[4] = {LD4_GREEN_Pin, LD3_ORANGE_Pin, LD5_RED_Pin,
 volatile uint8_t  chip_id;          /* прочитаний регістр 0x01 */
 volatile uint32_t i2c_writes;       /* успішні записи в регістри */
 volatile uint32_t i2c_errors;       /* відповіді HAL, відмінні від HAL_OK */
+volatile uint32_t i2c_recoveries;   /* скільки разів перезапускали I2C1 після тайм-ауту */
 volatile uint32_t notes_played;
 volatile uint32_t melody_done;      /* скільки разів мелодія дограла до кінця */
 volatile uint8_t  current_note = NOTE_REST;
@@ -139,6 +140,7 @@ static void MX_GPIO_Init(void);
 static void MX_I2C1_Init(void);
 static void MX_I2S3_Init(void);
 /* USER CODE BEGIN PFP */
+static void i2c_recover(void);
 static HAL_StatusTypeDef cs43l22_write(uint8_t reg, uint8_t val);
 static HAL_StatusTypeDef cs43l22_read(uint8_t reg, uint8_t *val);
 static void cs43l22_init(void);
@@ -151,11 +153,31 @@ static void play_melody(void);
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
-/* Один регістр за транзакцію: START, 0x94, адреса регістра, значення, STOP */
+/* Після тайм-ауту I2C1 може лишитися в стані BUSY (MSL = 1, BUSY = 1), і тоді всі
+   наступні виклики HAL повертають HAL_BUSY. Даємо STOP і заново ініціалізуємо модуль. */
+static void i2c_recover(void)
+{
+  i2c_recoveries++;
+  SET_BIT(hi2c1.Instance->CR1, I2C_CR1_STOP);
+  HAL_I2C_DeInit(&hi2c1);
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/* Один регістр за транзакцію: START, 0x94, адреса регістра, значення, STOP.
+   Якщо не вийшло, перезапускаємо I2C1 і пробуємо ще раз */
 static HAL_StatusTypeDef cs43l22_write(uint8_t reg, uint8_t val)
 {
   HAL_StatusTypeDef st = HAL_I2C_Mem_Write(&hi2c1, CS43L22_ADDR, reg, I2C_MEMADD_SIZE_8BIT,
                                            &val, 1, I2C_TIMEOUT_MS);
+  if (st != HAL_OK)
+  {
+    i2c_errors++;
+    i2c_recover();
+    st = HAL_I2C_Mem_Write(&hi2c1, CS43L22_ADDR, reg, I2C_MEMADD_SIZE_8BIT, &val, 1, I2C_TIMEOUT_MS);
+  }
   if (st == HAL_OK)
   {
     i2c_writes++;
