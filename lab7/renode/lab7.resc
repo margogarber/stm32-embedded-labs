@@ -1,0 +1,29 @@
+:name: Lab7 - SPI
+:description: STM32F4 Discovery, SPI1 (PA5/PA6/PA7, CS PE3) -> LIS302DL, нахил на світлодіодах
+# Запуск з теки lab7:  renode renode/lab7.resc, далі start
+#   нахилити плату:    spi1.lis302dl Pitch 30   (вперед),  spi1.lis302dl Roll -30 (вліво)
+#   стан датчика:      spi1.lis302dl State
+# Прогін без GUI:      renode --disable-gui -e 'include @renode/lab7.resc; runMacro $run; q'
+
+using sysbus
+mach create "discovery"
+
+# модель LIS302DL компілюється з вихідного файлу під час запуску
+include @renode/LIS302DL.cs
+machine LoadPlatformDescription @renode/board_extra.repl
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+
+$bin?=@build/lab7.elf
+sysbus LoadELF $bin
+logLevel 3
+logLevel 1 spi1.lis302dl
+
+include @renode/spi_log.py
+
+macro run
+"""
+    python "scenario()"
+    python "save_all('traces')"
+"""

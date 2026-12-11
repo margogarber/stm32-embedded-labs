@@ -1,0 +1,18 @@
+// Плата для Lab7: модель stm32f4_discovery, три світлодіоди і LIS302DL на SPI1.
+using "platforms/boards/stm32f4_discovery.repl"
+
+// Зелений LD4 (PD12) уже описаний у моделі плати, додаємо решту три.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+// Акселерометр U5 на SPI1 (PA5 SCK, PA6 MISO, PA7 MOSI), CS на PE3
+lis302dl: Sensors.LIS302DL @ spi1
+
+gpioPortD:
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
+
+gpioPortE:
+    3 -> lis302dl@0
