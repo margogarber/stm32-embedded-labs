@@ -1,0 +1,29 @@
+:name: Lab6 - I2C
+:description: STM32F4 Discovery, I2C1 (PB6 SCL, PB9 SDA) -> CS43L22, Beep Generator
+# Запуск з теки lab6:  renode renode/lab6.resc, далі start
+#   у моніторі ноти видно в лозі як "beep ON  C5 521.74 Hz"
+#   стан генератора:   i2c1.cs43l22 BeepState
+# Прогін без GUI:      renode --disable-gui -e 'include @renode/lab6.resc; runMacro $run; q'
+
+using sysbus
+mach create "discovery"
+
+# модель CS43L22 компілюється з вихідного файлу під час запуску
+include @renode/CS43L22.cs
+machine LoadPlatformDescription @renode/board_extra.repl
+
+# SysTick у моделі за замовчуванням рахує від 72 МГц, а прошивка налаштовує 168 МГц
+sysbus.nvic Frequency 168000000
+
+$bin?=@build/lab6.elf
+sysbus LoadELF $bin
+logLevel 3
+logLevel 1 i2c1.cs43l22
+
+include @renode/i2c_log.py
+
+macro run
+"""
+    python "scenario(56)"
+    python "save_all('traces')"
+"""

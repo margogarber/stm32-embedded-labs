@@ -1,0 +1,16 @@
+// Плата для Lab6: модель stm32f4_discovery, три світлодіоди і CS43L22 на I2C1.
+using "platforms/boards/stm32f4_discovery.repl"
+
+// Зелений LD4 (PD12) уже описаний у моделі плати, додаємо решту три.
+ledOrange: Miscellaneous.LED @ gpioPortD 13
+ledRed: Miscellaneous.LED @ gpioPortD 14
+ledBlue: Miscellaneous.LED @ gpioPortD 15
+
+// Аудіо-ЦАП U7: 7-бітна адреса 0x4A (байт адреси 0x94/0x95), RESET на PD4
+cs43l22: Sound.CS43L22 @ i2c1 0x4A
+
+gpioPortD:
+    4 -> cs43l22@0
+    13 -> ledOrange@0
+    14 -> ledRed@0
+    15 -> ledBlue@0
