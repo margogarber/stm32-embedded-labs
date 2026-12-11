@@ -26,24 +26,75 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+typedef enum
+{
+  CHIP_NONE = 0,
+  CHIP_LIS302DL,   /* старі плати MB997B */
+  CHIP_LIS3DSH     /* нові плати MB997C, на випадок якщо стенд саме такий */
+} chip_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+#define SPI_TIMEOUT_MS      5U
 
+/* перший байт кадру: біт 7 - читання, біт 6 - автоінкремент адреси (тільки LIS302DL) */
+#define LIS_READ            0x80U
+#define LIS_MS              0x40U
+
+/* регістри LIS302DL */
+#define REG_WHO_AM_I        0x0FU   /* LIS302DL відповідає 0x3B, LIS3DSH 0x3F */
+#define REG_CTRL1           0x20U   /* у LIS3DSH на цій адресі CTRL_REG4 */
+#define REG_CTRL2           0x21U
+#define REG_CTRL3           0x22U
+#define REG_OUT_X           0x29U   /* далі через один: 0x2B Y, 0x2D Z */
+#define LIS3DSH_CTRL5       0x24U
+#define LIS3DSH_CTRL6       0x25U
+
+#define ID_LIS302DL         0x3BU
+#define ID_LIS3DSH          0x3FU
+
+/* LIS302DL CTRL_REG1: DR = 0 (100 Гц), PD = 1 (увімкнено), FS = 0 (+-2,3 g), Z, Y, X увімкнені */
+#define LIS302DL_CTRL1_VAL  0x47U
+/* LIS3DSH CTRL_REG4: ODR = 0110 (100 Гц), Z, Y, X увімкнені; CTRL_REG6: ADD_INC = 1 */
+#define LIS3DSH_CTRL4_VAL   0x67U
+#define LIS3DSH_CTRL6_VAL   0x10U
+
+#define POLL_MS             20U     /* читаємо 50 разів на секунду */
+#define AVG_N               4U      /* ковзне середнє за 80 мс */
+#define TILT_ON_MG          300     /* sin(17,5 град) ~ 0,30 g: вмикаємо світлодіод */
+#define TILT_OFF_MG         200     /* sin(11,5 град) ~ 0,20 g: вимикаємо (гістерезис) */
+
+#define TILT_FWD            0x01U
+#define TILT_BACK           0x02U
+#define TILT_LEFT           0x04U
+#define TILT_RIGHT          0x08U
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-
+#define ALL_LEDS (LD4_GREEN_Pin | LD3_ORANGE_Pin | LD5_RED_Pin | LD6_BLUE_Pin)
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
 SPI_HandleTypeDef hspi1;
 
 /* USER CODE BEGIN PV */
+/* стан для Live Expressions у CubeIDE і для скрипта Renode */
+volatile uint8_t  who_am_i;        /* прочитаний регістр 0x0F */
+volatile uint32_t chip_type;       /* chip_t */
+volatile uint8_t  ctrl1_readback;  /* CTRL_REG1 після запису */
+volatile uint32_t spi_frames;      /* скільки кадрів CS low ... CS high пройшло */
+volatile uint32_t spi_errors;      /* відповіді HAL, відмінні від HAL_OK */
+volatile uint32_t samples;         /* скільки разів прочитали X, Y, Z */
+volatile int8_t   raw_x, raw_y, raw_z;   /* останні сирі значення */
+volatile int16_t  ax_mg, ay_mg, az_mg;   /* після усереднення, у міліg */
+volatile uint8_t  tilt;            /* маска TILT_* */
 
+static int8_t  hist[3][AVG_N];
+static uint8_t hist_pos;
+static uint8_t hist_fill;
+static uint16_t mg_per_lsb_x100;   /* 1800 для LIS302DL, 1536 для LIS3DSH (старший байт) */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -51,12 +102,166 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
-
+static HAL_StatusTypeDef lis_frame(const uint8_t *tx, uint8_t *rx, uint16_t n);
+static uint8_t lis_read_reg(uint8_t reg);
+static void lis_write_reg(uint8_t reg, uint8_t val);
+static void lis_init(void);
+static void lis_read_xyz(void);
+static uint8_t tilt_update(uint8_t old);
+static void leds_show(uint8_t mask);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
+/* Один кадр SPI: CS у нуль, n байт в обидва боки, CS в одиницю */
+static HAL_StatusTypeDef lis_frame(const uint8_t *tx, uint8_t *rx, uint16_t n)
+{
+  HAL_StatusTypeDef st;
+
+  HAL_GPIO_WritePin(MEMS_CS_GPIO_Port, MEMS_CS_Pin, GPIO_PIN_RESET);
+  st = HAL_SPI_TransmitReceive(&hspi1, (uint8_t *)tx, rx, n, SPI_TIMEOUT_MS);
+  HAL_GPIO_WritePin(MEMS_CS_GPIO_Port, MEMS_CS_Pin, GPIO_PIN_SET);
+
+  spi_frames++;
+  if (st != HAL_OK)
+  {
+    spi_errors++;
+  }
+  return st;
+}
+
+/* Читання: 1 байт команди (0x80 | адреса), другий байт - відповідь датчика */
+static uint8_t lis_read_reg(uint8_t reg)
+{
+  uint8_t tx[2] = {(uint8_t)(LIS_READ | reg), 0x00};
+  uint8_t rx[2] = {0, 0};
+
+  lis_frame(tx, rx, 2);
+  return rx[1];
+}
+
+/* Запис: адреса з нулем у біті 7, потім значення */
+static void lis_write_reg(uint8_t reg, uint8_t val)
+{
+  uint8_t tx[2] = {reg, val};
+  uint8_t rx[2];
+
+  lis_frame(tx, rx, 2);
+}
+
+static void lis_init(void)
+{
+  HAL_Delay(10);   /* після живлення датчик 3 мс вантажить калібровку з пам'яті */
+
+  who_am_i = lis_read_reg(REG_WHO_AM_I);
+  if (who_am_i == ID_LIS302DL)
+  {
+    chip_type = CHIP_LIS302DL;
+    mg_per_lsb_x100 = 1800;              /* 18 мг на одиницю при +-2,3 g */
+    lis_write_reg(REG_CTRL2, 0x00);      /* фільтр верхніх частот вимкнений */
+    lis_write_reg(REG_CTRL3, 0x00);      /* виводи INT1/INT2 не використовуємо */
+    lis_write_reg(REG_CTRL1, LIS302DL_CTRL1_VAL);
+  }
+  else if (who_am_i == ID_LIS3DSH)
+  {
+    chip_type = CHIP_LIS3DSH;
+    mg_per_lsb_x100 = 1536;              /* 0,06 мг * 256: беремо тільки старший байт */
+    lis_write_reg(LIS3DSH_CTRL5, 0x00);  /* +-2 g */
+    lis_write_reg(LIS3DSH_CTRL6, LIS3DSH_CTRL6_VAL);
+    lis_write_reg(REG_CTRL1, LIS3DSH_CTRL4_VAL);
+  }
+  else
+  {
+    Error_Handler();   /* датчик не відповів (0x00 або 0xFF) або це щось інше */
+  }
+
+  ctrl1_readback = lis_read_reg(REG_CTRL1);
+  if (ctrl1_readback != (chip_type == CHIP_LIS302DL ? LIS302DL_CTRL1_VAL : LIS3DSH_CTRL4_VAL))
+  {
+    Error_Handler();
+  }
+  HAL_Delay(10);       /* перше вимірювання готове через 1/ODR = 10 мс */
+}
+
+/* X, Y, Z одним кадром з 6 байтів: команда і 5 байтів даних.
+   Адреси 0x29..0x2D: X, (0x2A), Y, (0x2C), Z. У LIS3DSH на тих самих адресах
+   старші байти OUT_X_H, OUT_Y_H, OUT_Z_H, а між ними молодші байти. */
+static void lis_read_xyz(void)
+{
+  uint8_t tx[6] = {0};
+  uint8_t rx[6] = {0};
+  int32_t sum[3] = {0, 0, 0};
+
+  tx[0] = (uint8_t)(LIS_READ | REG_OUT_X | (chip_type == CHIP_LIS302DL ? LIS_MS : 0U));
+  if (lis_frame(tx, rx, 6) != HAL_OK)
+  {
+    return;
+  }
+
+  raw_x = (int8_t)rx[1];
+  raw_y = (int8_t)rx[3];
+  raw_z = (int8_t)rx[5];
+  samples++;
+
+  hist[0][hist_pos] = raw_x;
+  hist[1][hist_pos] = raw_y;
+  hist[2][hist_pos] = raw_z;
+  hist_pos = (uint8_t)((hist_pos + 1U) % AVG_N);
+  if (hist_fill < AVG_N)
+  {
+    hist_fill++;
+  }
+
+  for (uint8_t a = 0; a < 3; a++)
+  {
+    for (uint8_t i = 0; i < hist_fill; i++)
+    {
+      sum[a] += hist[a][i];
+    }
+    sum[a] = sum[a] * (int32_t)mg_per_lsb_x100 / (int32_t)(100 * hist_fill);
+  }
+  ax_mg = (int16_t)sum[0];
+  ay_mg = (int16_t)sum[1];
+  az_mg = (int16_t)sum[2];
+}
+
+/* Для кожного напрямку свій поріг: вмикається при 300 мг, гасне нижче 200 мг */
+static uint8_t tilt_dir(uint8_t old, uint8_t bit, int16_t v)
+{
+  if (v > TILT_ON_MG)
+  {
+    return bit;
+  }
+  if ((old & bit) && v > TILT_OFF_MG)
+  {
+    return bit;
+  }
+  return 0;
+}
+
+static uint8_t tilt_update(uint8_t old)
+{
+  uint8_t m = 0;
+
+  m |= tilt_dir(old, TILT_FWD,   (int16_t)-ay_mg);
+  m |= tilt_dir(old, TILT_BACK,  ay_mg);
+  m |= tilt_dir(old, TILT_LEFT,  ax_mg);
+  m |= tilt_dir(old, TILT_RIGHT, (int16_t)-ax_mg);
+  return m;
+}
+
+/* Одним записом у BSRR: потрібні світлодіоди вмикаємо, решту гасимо */
+static void leds_show(uint8_t mask)
+{
+  uint32_t on = 0;
+
+  if (mask & TILT_FWD)   { on |= LD5_RED_Pin; }
+  if (mask & TILT_BACK)  { on |= LD6_BLUE_Pin; }
+  if (mask & TILT_LEFT)  { on |= LD4_GREEN_Pin; }
+  if (mask & TILT_RIGHT) { on |= LD3_ORANGE_Pin; }
+  GPIOD->BSRR = on | ((uint32_t)(ALL_LEDS & ~on) << 16);
+}
 /* USER CODE END 0 */
 
 /**
@@ -67,7 +272,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  uint32_t last_poll;
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -90,7 +295,8 @@ int main(void)
   MX_GPIO_Init();
   MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
-
+  lis_init();
+  last_poll = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -100,6 +306,13 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    if (HAL_GetTick() - last_poll >= POLL_MS)
+    {
+      last_poll += POLL_MS;
+      lis_read_xyz();
+      tilt = tilt_update(tilt);
+      leds_show(tilt);
+    }
   }
   /* USER CODE END 3 */
 }
@@ -240,9 +453,14 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
+  /* помилка: акселерометр не відповів по SPI. Блимають усі чотири світлодіоди разом */
   __disable_irq();
   while (1)
   {
+    GPIOD->ODR ^= ALL_LEDS;
+    for (volatile uint32_t i = 0; i < 2000000U; i++)
+    {
+    }
   }
   /* USER CODE END Error_Handler_Debug */
 }
